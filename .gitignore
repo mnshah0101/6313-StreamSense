@@ -15,6 +15,8 @@ htmlcov/
 .env.*
 !.env.example
 data/
+# ...but frontend/src/data is source code (API types, formatting)
+!frontend/src/data/
 outputs/
 checkpoints/
 mlruns/

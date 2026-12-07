@@ -11,8 +11,9 @@ from app.config import Settings
 from app.db import get_db
 from app.media import MediaStore
 from app.models import Frame, Game, Job
-from app.schemas import FrameOut, GameCreate, GameOut, GameUpdate
-from app.services import current_overlays
+from app.regions import summarize
+from app.schemas import FrameOut, GameCreate, GameOut, GameUpdate, RegionSummary
+from app.services import current_overlays, flagged_frames
 
 from .common import error, frame_out, game_out, settings_dep, store_dep
 
@@ -131,3 +132,26 @@ def get_frame(game_id: str, index: int, db: Session = Depends(get_db)):
     if f is None:
         raise error(404, "frame_not_found", "No analyzed frame at that index")
     return frame_out(f, current_overlays(db, [f.id]).get(f.id))
+
+
+@router.get("/{game_id}/regions", response_model=RegionSummary)
+def frame_regions(game_id: str, db: Session = Depends(get_db)):
+    """Where in the frame this match's defects are, from its heat maps: the dominant 3 x 3 zone
+    per heat map, counted over the match, overall and per defect type. Only frames with a heat
+    map count; heatmapStatus says how many flagged frames have none and why."""
+    _get(db, game_id)
+    flagged = [f.id for f in flagged_frames(db, game_id)]
+    locs = current_overlays(db, flagged)
+    status = {"available": 0, "unsupported": 0, "failed": 0, "not_requested": 0}
+    items, methods = [], set()
+    for fid in flagged:
+        loc = locs.get(fid)
+        st = loc.method_status if loc else "not_requested"
+        status[st] = status.get(st, 0) + 1
+        if st == "available" and loc.grid:
+            items.append((loc.defect_type, loc.grid))
+            methods.add(loc.method_name)
+    return RegionSummary(
+        flagged_frames=len(flagged), heatmap_status=status, methods=sorted(methods),
+        **summarize(items),
+    )  # fmt: skip

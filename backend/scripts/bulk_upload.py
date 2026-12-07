@@ -57,7 +57,9 @@ def put_part(url: str, f: Path, offset: int, size: int) -> str:
 
 def upload(api: Api, f: Path, meta: dict, workers: int) -> dict:
     ctype = mimetypes.guess_type(f.name)[0] or "video/mp4"
-    plan = api.call("POST", "/uploads", {"filename": f.name, "contentType": ctype, "size": f.stat().st_size})
+    plan = api.call(
+        "POST", "/uploads", {"filename": f.name, "contentType": ctype, "size": f.stat().st_size}
+    )
     size, parts = plan["partSize"], plan["parts"]
     t0, done = time.time(), [0]
 
@@ -66,7 +68,10 @@ def upload(api: Api, f: Path, meta: dict, workers: int) -> dict:
         done[0] += 1
         if done[0] % 10 == 0 or done[0] == len(parts):
             mb = min(done[0] * size, f.stat().st_size) / 2**20
-            print(f"  {f.name}: {done[0]}/{len(parts)} parts, {mb / max(time.time() - t0, 1e-6):.0f} MB/s", flush=True)
+            print(
+                f"  {f.name}: {done[0]}/{len(parts)} parts, {mb / max(time.time() - t0, 1e-6):.0f} MB/s",
+                flush=True,
+            )
         return {"partNumber": p["partNumber"], "etag": etag}
 
     with ThreadPoolExecutor(workers) as pool:
@@ -86,12 +91,18 @@ def main() -> None:
     p.add_argument("files", nargs="+")
     a = p.parse_args()
     api = Api(a.api)
-    api.call("POST", "/auth/login", {"email": a.email, "password": Path(a.password_file).read_text().strip()})
+    api.call(
+        "POST",
+        "/auth/login",
+        {"email": a.email, "password": Path(a.password_file).read_text().strip()},
+    )
     for name in a.files:
         f = Path(name)
         meta = {"home": a.home or f.stem, "away": a.away, "sport": a.sport}
         r = upload(api, f, meta, a.workers)
-        print(json.dumps({"file": f.name, "game": r["game"]["id"], "job": r["job"]["id"]}), flush=True)
+        print(
+            json.dumps({"file": f.name, "game": r["game"]["id"], "job": r["job"]["id"]}), flush=True
+        )
 
 
 if __name__ == "__main__":

@@ -90,6 +90,26 @@ class GameOut(GameBase):
     stretches: list[Stretch]
 
 
+class Point2(Api):
+    x: float
+    y: float
+
+
+class RegionStats(Api):
+    """Where a heat map puts the defect signal (app/regions.py). Describes the model's signal;
+    not validated against labeled regions."""
+
+    # top-left | top-center | ... | bottom-right (3 x 3); None when no zone holds >= 20% of
+    # the signal (spread across the frame)
+    zone: str | None
+    zone_label: str  # "top left", "center", ..., "no single zone"
+    zone_share: float  # share of the signal in that zone, 0..1
+    coverage: float  # share of the frame at >= half the peak signal, 0..1
+    extent: Literal["localized", "partial", "widespread"]
+    centroid: Point2  # signal-weighted centre, 0..1
+    zone_shares: list[list[float]]  # 3 x 3, sums to 1
+
+
 class HeatmapInfo(Api):
     # available | unsupported (global defect / no spatial defect) | failed | not_requested
     status: str
@@ -98,6 +118,25 @@ class HeatmapInfo(Api):
     region_bounds: list[float] | None = None
     location_text: str | None = None
     overlay_url: str | None = None
+    regions: RegionStats | None = None
+
+
+class ZoneDistribution(Api):
+    frames: int  # heat maps with a signal
+    zone_counts: list[list[int]]  # 3 x 3: frames whose dominant zone is there
+    no_zone: int  # heat maps where no zone stands out (spread across the frame)
+    mean_shares: list[list[float]]  # 3 x 3: mean share of the signal per zone
+    extents: dict[str, int]  # localized | partial | widespread -> frames
+
+
+class RegionSummary(ZoneDistribution):
+    """Per-match distribution of where heat maps put defects. Covers only frames that have a
+    heat map: a frame without one is not clean, and global defects have no region."""
+
+    flagged_frames: int
+    heatmap_status: dict[str, int]  # available | unsupported | failed | not_requested -> frames
+    methods: list[str]
+    by_defect: dict[str, ZoneDistribution]
 
 
 class FrameOut(Api):
@@ -137,6 +176,8 @@ class AlertOut(Api):
     created_at: UTCDatetime
     image_url: str | None = None  # the alerted frame (null for demo games without media)
     thumb_url: str | None = None
+    # The alerted frame's heat-map zone; None without a heat map or when no zone stands out.
+    zone: str | None = None
 
 
 class AlertReview(Api):

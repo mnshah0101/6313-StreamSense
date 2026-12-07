@@ -4,6 +4,7 @@ import Nav from './components/Nav'
 import AlertsSidebar from './components/AlertsSidebar'
 import Home from './pages/Home'
 import MatchAnalysis from './pages/MatchAnalysis'
+import Alerts from './pages/Alerts'
 import NewAnalysis from './pages/NewAnalysis'
 import ModelPerformance from './pages/ModelPerformance'
 import Users from './pages/Users'
@@ -46,6 +47,7 @@ function Shell() {
         <Routes>
           <Route path="/" element={<Home />} />
           <Route path="/games/:id" element={<MatchAnalysis />} />
+          <Route path="/alerts" element={<Alerts />} />
           <Route path="/new" element={can('reviewer') ? <NewAnalysis /> : <Denied>Viewers can't start analyses.</Denied>} />
           <Route path="/test" element={<Navigate to="/new" replace />} />
           <Route path="/performance" element={<ModelPerformance />} />

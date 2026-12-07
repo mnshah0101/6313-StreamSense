@@ -157,13 +157,23 @@ Severity comes from image-level training labels (`severitySource: "image"`), not
 defect. Heat maps (occlusion: 25 extra forward passes) are made for spatial defects only: every
 flagged frame on short media, the alerted frames on long matches.
 
+**Where in the frame** (`app/regions.py`): each available heat map's stored grid is described
+when it is read, so older results get descriptors too: the 3 x 3 zone (top left ... bottom
+right) holding the most signal, that zone's share, the share of the frame at half the peak or
+more (`extent`: localized <= 15% < partial <= 40% < widespread), the signal-weighted centre and
+all nine zone shares (`heatmap.regions` on a frame; `zone` on an alert). A zone is named only if
+it holds at least 20% of the signal, so an even spread is "no single zone", not a tie-break.
+`GET /games/{id}/regions` counts dominant zones over a match, overall and per defect, and says
+how many flagged frames have no heat map and why. These describe the model's signal: heat maps
+are not validated against labeled locations, and a frame without one is not a clean frame.
+
 ## Endpoints
 
 | Area | Endpoints |
 | --- | --- |
 | Auth | `POST /auth/login`, `POST /auth/logout`, `GET /auth/me`, `POST /auth/password`; admin: `GET/POST /users`, `PATCH /users/{id}`, `POST /users/{id}/password` |
 | New analysis | `POST /uploads`, `POST /uploads/{id}/complete`, `POST /uploads/{id}/abort`, `POST /analyses` |
-| Games | `GET /games?q&sport&status&camera&defect`, `GET/POST/PATCH/DELETE /games/{id}`, `GET /games/{id}/frames?start&end&flagged`, `GET /games/{id}/frames/{i}` |
+| Games | `GET /games?q&sport&status&camera&defect`, `GET/POST/PATCH/DELETE /games/{id}`, `GET /games/{id}/frames?start&end&flagged`, `GET /games/{id}/frames/{i}`, `GET /games/{id}/regions` |
 | Jobs | `GET /jobs?game_id&status`, `GET /jobs/{id}`, `POST /jobs/match` (re-run), `POST /jobs/{id}/cancel` |
 | Review | `GET /alerts?status&game_id`, `POST /alerts/{id}/review {decision, expectedVersion}`, `GET/POST /feedback`, `DELETE /feedback/{id}`, `GET /feedback/summary`, `GET /feedback/export.csv`, `POST /feedback/fine-tune` |
 | Model | `GET /model`, `GET /runs`, `GET /runs/{id}`, `POST /runs/import`, `DELETE /runs/{id}`, `GET /thresholds/current`, `GET /thresholds`, `POST /thresholds`, `GET /bench` |

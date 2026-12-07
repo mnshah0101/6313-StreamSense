@@ -69,10 +69,11 @@ Passwords need 10+ characters. Changing your password (user menu) signs you out 
 | --- | --- | --- |
 | `/` | Games catalog | Netflix-style rows (Needs review, Live and in progress, Recently analyzed, by sport). Search + Sport / Status / Defect / Camera filters switch to a grid. Empty catalog = "New Analysis" call to action. |
 | `/new` | New Analysis | The one way to analyze footage. Drop zone / picker (MP4, MOV, JPG, PNG; type, 2 GB and 60 min checked in the browser, re-checked by the API) + game details (home, away, sport, league, venue, camera, date, start time) + Run Analysis. Upload progress (MB sent / total) with Cancel; on `202` it opens the game's Match Analysis, where the job runs. Recent analyses (`GET /jobs`) below. `/test` redirects here; the red **+** in the nav opens it. |
-| `/games/:id` | Match Analysis | Run stats from the job (mean / p95 latency, frames/s, hardware), timeline of sampled frames filling in while the job runs, frame detail with defects, explanation, heat-map toggle (when the API has one), Confirm / Dismiss for alerts, and **model feedback**: Correct / Incorrect on a detection, Flag Missed Issue with defect, severity, optional region click and note. Images show a single-frame result instead of a timeline. "Re-run analysis" (`POST /jobs/match`) for finished, failed or cancelled analyses. |
+| `/games/:id` | Match Analysis | Run stats from the job (mean / p95 latency, frames/s, hardware), timeline of sampled frames filling in while the job runs, frame detail with defects, explanation, heat-map toggle (when the API has one) with its zone, share of signal, extent and centre beside a 3 x 3 grid, Confirm / Dismiss for alerts (a reviewed alert shows its decision, reviewer and time), an **Alerts** table of this match's open and reviewed alerts (reviewer, time, zone; click to jump to the frame), **Defect locations** (frames per dominant zone or mean signal share, per defect type, extents, and how many flagged frames have no heat map), and **model feedback**: Correct / Incorrect on a detection, Flag Missed Issue with defect, severity, optional region click and note. Images show a single-frame result instead of a timeline. "Re-run analysis" (`POST /jobs/match`) for finished, failed or cancelled analyses. |
 | `/performance` | Model Performance | Run picker, binary KPIs, per-defect table, calibration curve (all from imported runs; an empty state when there are none), threshold slider preview + Save, and a Human Feedback panel fed by labels from Match Analysis. |
 | `/admin/users` | Users (admin) | Name, email, role (inline), active toggle, last sign-in, reset password; Add user form. You cannot demote or deactivate yourself. |
-| sidebar | Alerts | Bell in the nav toggles it; badge counts unseen alerts. Open / Reviewed tabs, Confirm / Dismiss (version-checked; a conflict or network error shows the failed-save + retry state and reloads the queue). Click an alert to jump to its frame. |
+| `/alerts` | Alerts | Every alert across matches as a table: frame, match, match time, defects, heat-map zone, review (decision, reviewer, time), Confirm / Dismiss. Open / Reviewed / All, search, and filters for match, defect, minimum severity, zone, decision, reviewer and time raised; sort worst / newest / oldest / recently reviewed. Filters live in the URL, so a view can be shared. |
+| sidebar | Alerts | Bell in the nav toggles it; "View all" opens `/alerts`; badge counts unseen alerts. Open / Reviewed tabs, Confirm / Dismiss (version-checked; a conflict or network error shows the failed-save + retry state and reloads the queue). Click an alert to jump to its frame. |
 
 All state (games, alerts, feedback, jobs, thresholds) lives in the API; nothing is kept in
 `localStorage`. With the API's dummy backend, results are synthetic and tagged `dummy@0.1`.
@@ -93,6 +94,7 @@ src/
   store.tsx          API-backed state + polling: games, alerts, feedback, jobs, threshold, sidebar
   data/format.ts     formatting helpers (titles, match clock, wall clock, sizes, API timestamps)
   data/types.ts      API response shapes (camelCase)
-  components/        Nav, AlertsSidebar, GameCard, Timeline, FrameThumb, ui primitives
+  components/        Nav, AlertsSidebar, AlertTable, Regions (zone grid, frame + match descriptors),
+                     GameCard, Timeline, FrameThumb, ui primitives
   pages/             Home, NewAnalysis, MatchAnalysis, ModelPerformance, Users, SignIn
 ```

@@ -15,7 +15,7 @@ from app.db import get_db
 from app.models import Alert, Feedback, FineTuneRequest, Game
 from app.schemas import AlertOut, AlertReview, FeedbackCreate, FeedbackOut, FeedbackSummary
 
-from .common import alert_out, current_user, error, settings_dep
+from .common import alert_out, alerts_out, current_user, error, settings_dep
 
 router = APIRouter(dependencies=[Depends(viewer)], tags=["review"])
 
@@ -35,7 +35,7 @@ def list_alerts(
     alerts = list(db.scalars(stmt))
     # Worst first within the open queue, like the UI's seed ordering.
     alerts.sort(key=lambda a: -max((d.get("severity") or 0) for d in a.detections or [{}]))
-    return [alert_out(db, a) for a in alerts]
+    return alerts_out(db, alerts)
 
 
 @router.get("/alerts/{alert_id}", response_model=AlertOut)

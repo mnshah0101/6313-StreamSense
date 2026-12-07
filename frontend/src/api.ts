@@ -1,5 +1,5 @@
 /** Typed client for the StreamSense API (../backend). JSON is camelCase. */
-import type { Alert, Analysis, AnalysisMeta, Feedback, FeedbackCreate, FeedbackSummary, Frame, Game, Job, ModelRun, Role, StatusRange, SystemStatus, Threshold, User } from './data/types'
+import type { Alert, Analysis, AnalysisMeta, Feedback, FeedbackCreate, FeedbackSummary, Frame, Game, Job, ModelRun, RegionSummary, Role, StatusRange, SystemStatus, Threshold, User } from './data/types'
 
 /** Absolute (http://host:port) or same-origin path (e.g. /api behind the Vite dev proxy). */
 export const API_BASE = String(import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000').replace(/\/+$/, '')
@@ -221,6 +221,8 @@ export const api = {
   getGame: (id: string) => request<Game>('GET', `/games/${encodeURIComponent(id)}`),
   gameFrames: (id: string, q: { start?: number; end?: number; flagged?: boolean } = {}) =>
     request<Frame[]>('GET', `/games/${encodeURIComponent(id)}/frames`, { query: q }),
+  /** Where this match's defects are in the frame, from its heat maps. */
+  gameRegions: (id: string) => request<RegionSummary>('GET', `/games/${encodeURIComponent(id)}/regions`),
 
   // New analysis (upload + metadata) and jobs
   createAnalysis: startAnalysis,

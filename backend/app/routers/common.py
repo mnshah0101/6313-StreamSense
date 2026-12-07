@@ -8,6 +8,7 @@ from app.auth import authenticate
 from app.config import Settings
 from app.media import MediaStore
 from app.models import Alert, Frame, Game, Job, Localization
+from app.regions import describe
 from app.schemas import AlertOut, FrameOut, GameOut, HeatmapInfo, JobOut, Stretch
 from app.services import current_overlays, flagged_frames, stretches
 
@@ -92,6 +93,7 @@ def heatmap_info(f: Frame, loc: Localization | None) -> HeatmapInfo:
         region_bounds=loc.region_bounds,
         location_text=loc.location_text,
         overlay_url=f"/media/overlays/{loc.id}" if loc.object_key else None,
+        regions=describe(loc.grid) if loc.method_status == "available" and loc.grid else None,
     )
 
 
@@ -157,11 +159,27 @@ def job_out(j: Job, db: Session | None = None) -> JobOut:
 
 
 def alert_out(db: Session, a: Alert) -> AlertOut:
-    out = AlertOut.model_validate(a)
-    f = db.get(Frame, a.frame_id) if a.frame_id else None
-    if f is not None:
-        out.image_url = f"/media/frames/{f.id}" if f.image_key else None
-        out.thumb_url = f"/media/frames/{f.id}/thumb" if f.thumb_key else None
+    return alerts_out(db, [a])[0]
+
+
+def alerts_out(db: Session, alerts: list[Alert]) -> list[AlertOut]:
+    """Alerts with their frame's media links and heat-map zone: two queries for the whole
+    list, not two per alert."""
+    ids = [a.frame_id for a in alerts if a.frame_id]
+    frames = {f.id: f for f in db.scalars(select(Frame).where(Frame.id.in_(ids)))} if ids else {}
+    locs = current_overlays(db, list(frames))
+    out = []
+    for a in alerts:
+        o = AlertOut.model_validate(a)
+        f = frames.get(a.frame_id) if a.frame_id else None
+        if f is not None:
+            o.image_url = f"/media/frames/{f.id}" if f.image_key else None
+            o.thumb_url = f"/media/frames/{f.id}/thumb" if f.thumb_key else None
+            loc = locs.get(f.id)
+            if loc is not None and loc.method_status == "available" and loc.grid:
+                d = describe(loc.grid)
+                o.zone = d["zone"] if d else None
+        out.append(o)
     return out
 
 

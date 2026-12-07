@@ -33,6 +33,9 @@ export default function Nav() {
         <Link to="/" className="rounded-lg focus:outline-none focus:ring-1 focus:ring-accent"><Logo /></Link>
         <nav className="ml-4 flex items-center gap-1" aria-label="Primary">
           <NavLink to="/" end className={linkCls}>Games</NavLink>
+          <NavLink to="/alerts" className={linkCls}>
+            Alerts{openCount > 0 && <span className="ml-1.5 rounded-full bg-bg-card-hover px-1.5 text-[10px] tabular-nums text-text-secondary">{openCount}</span>}
+          </NavLink>
           <NavLink to="/performance" className={linkCls}>Model Performance</NavLink>
           <NavLink to="/status" className={linkCls}>Status</NavLink>
           {can('admin') && <NavLink to="/admin/users" className={linkCls}>Admin</NavLink>}

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { useStore } from '../store'
 import { useAuth } from '../auth'
 import { ApiError, errorMessage } from '../api'
@@ -44,7 +44,8 @@ export default function AlertsSidebar() {
       <div className="flex items-center gap-3 border-b border-border-subtle px-4 py-3">
         <h2 className="font-display text-base font-bold uppercase tracking-wide">Alerts</h2>
         <Segmented value={tab} onChange={setTab} options={[{ value: 'open', label: `Open (${alerts.filter((a) => a.status === 'open').length})` }, { value: 'reviewed', label: `Reviewed (${alerts.filter((a) => a.status === 'reviewed').length})` }]} />
-        <button onClick={() => setSidebarOpen(false)} aria-label="Close alerts" className="ml-auto rounded-lg p-1 text-text-secondary transition-colors hover:bg-bg-card-hover hover:text-text-primary focus:outline-none focus:ring-1 focus:ring-accent">
+        <Link to={`/alerts?status=${tab}`} onClick={() => setSidebarOpen(false)} className="ml-auto text-xs text-text-secondary underline-offset-2 hover:text-text-primary hover:underline">View all</Link>
+        <button onClick={() => setSidebarOpen(false)} aria-label="Close alerts" className=" rounded-lg p-1 text-text-secondary transition-colors hover:bg-bg-card-hover hover:text-text-primary focus:outline-none focus:ring-1 focus:ring-accent">
           <IconX />
         </button>
       </div>

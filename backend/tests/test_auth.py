@@ -44,7 +44,8 @@ def login(c, email, pw=PW):
 def test_public_and_protected(app_client):
     c = app_client
     assert c.get("/health").status_code == 200
-    for path in ("/games", "/alerts", "/runs", "/model", "/media/frames/1", "/users"):
+    for path in ("/games", "/alerts", "/runs", "/model", "/media/frames/1", "/users",
+                 "/games/x/regions"):  # fmt: skip
         r = c.get(path)
         assert r.status_code == 401 and r.json()["error"]["code"] == "not_signed_in", path
 
@@ -70,6 +71,12 @@ def test_roles(app_client):
     assert c.post("/games", json={"home": "A", "away": "B", "sport": "S", "date": "2026-11-15"},
                   headers=H).status_code == 403  # fmt: skip
     login(c, "rev@x.io")
+    g0 = c.post(
+        "/games", headers=H, json={"home": "A", "away": "B", "sport": "S", "date": "2026-11-15"}
+    )
+    login(c, "view@x.io")
+    assert c.get(f"/games/{g0.json()['id']}/regions").status_code == 200  # viewers can read
+    login(c, "rev@x.io")
     r = c.post("/analyses", headers=H, data={"home": "A", "away": "B", "sport": "Soccer"},
                files={"file": ("a.jpg", jpeg(), "image/jpeg")})  # fmt: skip
     assert r.status_code == 202
@@ -88,6 +95,12 @@ def test_roles(app_client):
 
 def test_actions_are_attributed_to_the_signed_in_user(app_client):
     c = app_client
+    login(c, "rev@x.io")
+    g0 = c.post(
+        "/games", headers=H, json={"home": "A", "away": "B", "sport": "S", "date": "2026-11-15"}
+    )
+    login(c, "view@x.io")
+    assert c.get(f"/games/{g0.json()['id']}/regions").status_code == 200  # viewers can read
     login(c, "rev@x.io")
     r = c.post("/analyses", headers={**H, "X-StreamSense-User": "someone-else"},
                data={"home": "A", "away": "B", "sport": "Soccer"},

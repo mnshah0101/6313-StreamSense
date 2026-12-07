@@ -9,7 +9,9 @@ import FrameThumb from '../components/FrameThumb'
 import TeamCrest from '../components/TeamCrest'
 import SportIcon from '../components/SportIcon'
 import Timeline from '../components/Timeline'
-import { DefectPill, Eyebrow, IconFlag, IconThumb, Pill, Spinner, StatusPill, Toggle, btnGhost, btnGhostRow, btnPrimarySm, cardCls, inputCls } from '../components/ui'
+import AlertTable from '../components/AlertTable'
+import { FrameRegion, MatchRegions } from '../components/Regions'
+import { DefectPill, Eyebrow, IconFlag, IconThumb, Pill, Segmented, Spinner, StatusPill, Toggle, btnGhost, btnGhostRow, btnPrimarySm, cardCls, inputCls } from '../components/ui'
 
 /** Game + frames from the API. Refetches while a job runs so partial results fill the timeline. */
 function useMatchData(id: string) {
@@ -91,7 +93,8 @@ function useMatchData(id: string) {
 export default function MatchAnalysis() {
   const { id = '' } = useParams()
   const [params, setParams] = useSearchParams()
-  const { alerts, feedback, addFeedback, removeFeedback, reviewAlert, threshold, rerunAnalysis } = useStore()
+  const { alerts, gamesById, feedback, addFeedback, removeFeedback, reviewAlert, threshold, rerunAnalysis } = useStore()
+  const [alertTab, setAlertTab] = useState<'all' | 'open' | 'reviewed'>('all')
   const canReview = useAuth().can('reviewer')
   const { game, frames, visible, total, job, loading, loadErr } = useMatchData(id)
   const status = game?.status
@@ -152,6 +155,10 @@ export default function MatchAnalysis() {
   const frame = selected !== null ? frames[selected] : undefined
   const badFrames = frames.slice(0, visible).filter((f) => f.detections.length > 0).length
   const openAlerts = gameAlerts.filter((a) => a.status === 'open').length
+  const reviewedAlerts = gameAlerts.length - openAlerts
+  // Match order (by time into the match) for this game's list.
+  const alertRows = gameAlerts.filter((a) => alertTab === 'all' || a.status === alertTab).sort((a, b) => a.frameIndex - b.frameIndex)
+  const regionsVersion = `${job?.id ?? ''}:${job?.status ?? ''}:${Math.floor((job?.doneFrames ?? 0) / 50)}:${game.flaggedFrames}`
   const alertAtFrame = frame ? gameAlerts.find((a) => a.frameIndex === frame.index) : undefined
   const progress = total ? visible / total : 0
   const meta = [game.league, game.venue, `${dateLabel(game.date)} ${game.startTime}`.trim()].filter(Boolean)
@@ -190,7 +197,7 @@ export default function MatchAnalysis() {
       <div className="grid grid-cols-3 gap-4">
         <Stat label="Frames" value={`${visible}`} sub={visible < total ? `of ${total}` : undefined} />
         <Stat label="Flagged" value={`${badFrames}`} />
-        <Stat label="Open alerts" value={`${openAlerts}`} />
+        <Stat label="Open alerts" value={`${openAlerts}`} sub={reviewedAlerts > 0 ? `${reviewedAlerts} reviewed` : undefined} />
       </div>
 
       {/* Image: one frame, no timeline */}
@@ -251,10 +258,7 @@ export default function MatchAnalysis() {
           game={game}
           isImage={isImage}
           canReview={canReview}
-          alertId={alertAtFrame?.id}
-          alertRaisedAt={alertAtFrame?.createdAt}
-          alertStatus={alertAtFrame?.status}
-          alertDecision={alertAtFrame?.decision ?? undefined}
+          alert={alertAtFrame}
           reviewError={alertAtFrame && reviewErr?.alertId === alertAtFrame.id ? reviewErr.message : undefined}
           onRetryReview={() => alertAtFrame && reviewErr && review(alertAtFrame, reviewErr.decision)}
           onReview={(d) => alertAtFrame && review(alertAtFrame, d)}
@@ -264,6 +268,29 @@ export default function MatchAnalysis() {
           onStep={(d) => select(Math.max(0, Math.min(visible - 1, frame.index + d)))}
         />
       )}
+
+      {/* This match's alerts, open and reviewed, with who reviewed them and when */}
+      {gameAlerts.length > 0 && (
+        <section>
+          <div className="mb-2 flex flex-wrap items-center gap-3">
+            <h2 className="font-display text-base font-bold uppercase tracking-wide">Alerts</h2>
+            <Segmented value={alertTab} onChange={setAlertTab} options={[
+              { value: 'all', label: `All (${gameAlerts.length})` },
+              { value: 'open', label: `Open (${openAlerts})` },
+              { value: 'reviewed', label: `Reviewed (${reviewedAlerts})` },
+            ]} />
+            <Link to={`/alerts?status=all&game=${encodeURIComponent(game.id)}`} className="ml-auto text-xs text-text-secondary underline-offset-2 hover:text-text-primary hover:underline">Open in Alerts</Link>
+          </div>
+          {alertRows.length === 0 ? (
+            <div className="rounded-xl border border-border-subtle bg-bg-card p-4 text-center text-sm text-text-muted">{alertTab === 'open' ? 'No open alerts.' : 'No reviewed alerts.'}</div>
+          ) : (
+            <AlertTable alerts={alertRows} gamesById={gamesById} showGame={false} canReview={canReview} onOpen={(a) => select(a.frameIndex)} />
+          )}
+        </section>
+      )}
+
+      {/* Where in the frame this match's defects are (from its heat maps) */}
+      {!isImage && <MatchRegions gameId={game.id} version={regionsVersion} />}
 
       {/* Feedback log */}
       <section>
@@ -326,10 +353,8 @@ interface DetailProps {
   isImage: boolean
   /** Reviewer+: Confirm / Dismiss and feedback controls. */
   canReview: boolean
-  alertId?: string
-  alertRaisedAt?: string
-  alertStatus?: 'open' | 'reviewed'
-  alertDecision?: 'confirmed' | 'dismissed'
+  /** The alert raised at this frame, if any. */
+  alert?: Alert
   reviewError?: string
   onRetryReview: () => void
   onReview: (d: 'confirmed' | 'dismissed') => void
@@ -339,7 +364,7 @@ interface DetailProps {
   onStep: (d: number) => void
 }
 
-function FrameDetail({ frame, game, isImage, canReview, alertId, alertRaisedAt, alertStatus, alertDecision, reviewError, onRetryReview, onReview, onFeedback, existing, onRemove, onStep }: DetailProps) {
+function FrameDetail({ frame, game, isImage, canReview, alert, reviewError, onRetryReview, onReview, onFeedback, existing, onRemove, onStep }: DetailProps) {
   const [heat, setHeat] = useState(false)
   const [mode, setMode] = useState<'none' | 'incorrect' | 'missed'>('none')
   const [defect, setDefect] = useState<DefectType>('Blur')
@@ -349,6 +374,8 @@ function FrameDetail({ frame, game, isImage, canReview, alertId, alertRaisedAt, 
   const [wrongReason, setWrongReason] = useState<'false-positive' | 'wrong-type' | 'wrong-severity'>('false-positive')
 
   const stretch = frame.stretch
+  const alertId = alert?.id
+  const alertStatus = alert?.status
   // The API decides: overlay image if one was rendered, else the peak circle; unsupported/failed = none.
   const hm = frame.heatmap
   const heatShape = hm?.heat ?? frame.heat ?? null
@@ -378,9 +405,9 @@ function FrameDetail({ frame, game, isImage, canReview, alertId, alertRaisedAt, 
         >
           {isImage ? 'Image' : clockLabel(t)}
         </h2>
-        {alertId && (
-          <span title={alertRaisedAt ? `Raised ${dateTimeLabel(alertRaisedAt)}` : undefined}>
-            {alertStatus === 'open' ? <Pill tone="yellow">open alert</Pill> : <Pill tone={alertDecision === 'confirmed' ? 'green' : 'neutral'}>{alertDecision}</Pill>}
+        {alert && (
+          <span className="inline-flex items-center gap-2" title={`Raised ${dateTimeLabel(alert.createdAt)}`}>
+            {alert.status === 'open' ? <Pill tone="yellow">open alert</Pill> : <ReviewInline a={alert} />}
           </span>
         )}
         {!isImage && (
@@ -410,10 +437,11 @@ function FrameDetail({ frame, game, isImage, canReview, alertId, alertRaisedAt, 
             )}
           </div>
           {heatAvailable && (
-            <div className="mt-3 flex flex-wrap items-center gap-3">
+            <div className="mt-3 flex flex-wrap items-start gap-4">
               <span title={`${hm?.method ? `${hm.method.replace(/_/g, ' ')} · ` : ''}not validated against location labels`}>
                 <Toggle on={heat} onChange={setHeat} label="Heat Map" />
               </span>
+              {hm?.regions && <FrameRegion r={hm.regions} />}
             </div>
           )}
         </div>
@@ -533,5 +561,15 @@ function FrameDetail({ frame, game, isImage, canReview, alertId, alertRaisedAt, 
         </div>
       </div>
     </section>
+  )
+}
+
+/** Reviewed alert in the frame header: decision, reviewer and when. */
+function ReviewInline({ a }: { a: Alert }) {
+  return (
+    <span className="inline-flex items-center gap-2 text-[11px] text-text-muted">
+      {a.decision === 'confirmed' ? <Pill tone="green">confirmed</Pill> : <Pill tone="neutral">dismissed</Pill>}
+      <span>by {a.reviewedBy ?? 'unknown'}{a.reviewedAt ? ` · ${dateTimeLabel(a.reviewedAt)}` : ''}</span>
+    </span>
   )
 }

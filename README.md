@@ -70,9 +70,13 @@ workers on Georgia Tech PACE (H100/H200/Blackwell) share the same job queue.
 - **New Analysis:** upload an MP4/MOV (up to 20 GB / 10 h) or an image with the game details. Large
   files go straight from the browser to S3 in parallel parts.
 - **Match Analysis:** a severity-colored timeline that fills in while the job runs ("Analyzing ·
-  32 / 269 · ~3 min left"), each frame with defects, the model's explanation and a heat map.
+  32 / 269 · ~3 min left"), each frame with defects, the model's explanation and a heat map
+  described in words (which ninth of the frame, how much of it, where the signal centres), the
+  match's alerts with who reviewed them and when, and where in the frame its defects cluster.
 - **Alerts:** one per run of bad frames above the alert threshold; confirm or dismiss (final, and
-  two reviewers cannot overwrite each other).
+  two reviewers cannot overwrite each other). A sidebar for the queue and an Alerts page that
+  filters across matches by status, decision, defect, severity, frame zone, match, reviewer and
+  time.
 - **Feedback:** mark detections correct/incorrect or flag missed issues; export as CSV for a
   curated future training set (never added to training or test data automatically).
 - **Model Performance:** real validation and test metrics, calibration, published thresholds.
