@@ -1,5 +1,9 @@
 # Project documents
 
+**Current design:** [Detailed Design v2.0, as built (PDF)](StreamSense-Detailed-Design.pdf) ·
+[Markdown](DETAILED_DESIGN.md). Release notes: [README](../README.md). Installation: [INSTALL.md](../INSTALL.md).
+Everything below is the October planning set, kept for history.
+
 > **Status (November 2026):** these are the October planning and readiness documents. The system
 > is now built: see the [root README](../README.md) for what exists, the measured results, and how
 > to run it, and `ml/`, `backend/`, `frontend/` for each part. Where the code and these plans
