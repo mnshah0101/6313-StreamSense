@@ -40,6 +40,11 @@ class Settings(BaseSettings):
     # Generated JSON on val: median 64 tokens on flagged frames, max 96. Generation stops at the
     # end of the JSON, so this only bounds a runaway output (training config uses 256).
     max_new_tokens: int = 128
+    # CPU threads for torch in the inference process (0 = torch default, one per core, which
+    # thrashes on large shared hosts and starves the GPU).
+    torch_threads: int = 8
+    # Fold the LoRA adapter into the base weights at load (faster; recorded in the model version).
+    merge_lora: bool = True
 
     # Worker. embedded_worker runs it inside the API process (dev); in production run
     # `python -m app.worker` on the GPU host against the same database and media store.

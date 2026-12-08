@@ -9,6 +9,7 @@ adapter loader refuses a checkpoint trained on a different base-model revision.
 import json
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -29,6 +30,8 @@ class StreamSenseBackend(Backend):
         batch_size: int,
         binary_threshold: float,
         max_new_tokens: int | None = None,
+        torch_threads: int = 8,
+        merge_lora: bool = True,
     ) -> None:
         self.run_dir = Path(run_dir).resolve()
         self.repo = Path(repo).resolve() if repo else None
@@ -36,6 +39,8 @@ class StreamSenseBackend(Backend):
         self.batch_size = batch_size
         self.binary_threshold = binary_threshold
         self.max_new_tokens = max_new_tokens
+        self.torch_threads = torch_threads
+        self.merge_lora = merge_lora
         self.adapter = None
         self.cfg = None
         self._tmp = Path(tempfile.mkdtemp(prefix="streamsense-api-"))
@@ -81,8 +86,25 @@ class StreamSenseBackend(Backend):
         if self.device_override:
             overrides["hardware"] = {"device": self.device_override}
         cfg = OmegaConf.merge(cfg, overrides)
+        if self.torch_threads > 0:
+            # torch defaults to one CPU thread per core; on a large shared host (e.g. 255 cores)
+            # its CPU ops (image preprocessing) then thrash and starve the GPU: 2.3 -> 7.6
+            # frames/s on an RTX 4090 at 8 threads, with identical outputs.
+            import torch
+
+            torch.set_num_threads(self.torch_threads)
         adapter = build_adapter(cfg)
         adapter.load(self.run_dir / "adapter")
+        if self.merge_lora and hasattr(adapter.model, "merge_and_unload"):
+            # Fold the LoRA deltas into the base weights: one matmul per layer instead of three
+            # (~12% faster scoring, ~26% faster generation on an RTX 4090). bf16 rounding moves
+            # P(issue) slightly (val, 184 frames: max |diff| 0.020, mean 0.003, 1 decision flip
+            # at 0.5), so the model version records it.
+            adapter.model = adapter.model.merge_and_unload().eval()
+            self._version += "+merged"
+        # prepare() runs the processor in the decode thread while the main thread may be
+        # generating; the fast tokenizer is not safe to use from two threads at once.
+        adapter.processor = _LockedProcessor(adapter.processor)
         # Frames reach the model from memory: the adapter's own _image() reads a file and
         # caches the resized array on disk, which costs a PNG round-trip per live frame.
         # This instance attribute shadows it with the same resize, without any file I/O.
@@ -123,11 +145,13 @@ class StreamSenseBackend(Backend):
             )
         return recs
 
-    def predict(self, images: list[Image.Image]) -> list[FrameResult]:
+    def predict(
+        self, images: list[Image.Image], scores: list[float] | None = None
+    ) -> list[FrameResult]:
         self.load()
         start = time.perf_counter()  # includes resize: it is part of every live frame's cost
         records = self._records(images)
-        preds = self.adapter.predict(records)
+        preds = self.adapter.predict(records, scores)
         per_frame_ms = 1000 * (time.perf_counter() - start) / max(1, len(records))
         out = []
         for p in preds:
@@ -162,11 +186,31 @@ class StreamSenseBackend(Backend):
             )
         return out
 
-    def score(self, images: list[Image.Image]) -> list[float]:
+    def score(self, images: list[Image.Image], prepared: dict | None = None) -> list[float]:
+        self.load()
+        if prepared is not None and prepared["n"] == len(images):
+            recs = self._records(prepared["resized"], resized=True)
+            return [float(s) for s in self.adapter.score(recs, inputs=prepared["inputs"])]
         return [r.score for r in self._score_only(images)]
 
-    def describe(self, images: list[Image.Image]) -> list[FrameResult]:
-        return self.predict(images)
+    def describe(
+        self, images: list[Image.Image], scores: list[float] | None = None
+    ) -> list[FrameResult]:
+        return self.predict(images, scores)
+
+    def prepare(self, images: list[Image.Image]) -> dict | None:
+        """Resize + processor on the CPU (thread-safe; used by the worker's decode thread), so
+        score() only runs the GPU. Same preprocessing score() would do itself."""
+        self.load()
+        resized = [self._resize(im) for im in images]
+        inputs = None
+        if len(images) <= self.cfg.model.batch_size:  # score() runs it as a single batch
+            a = self.adapter
+            inputs = a.processor(
+                text=a._texts(len(resized)), images=[[im] for im in resized],
+                padding=True, return_tensors="pt",
+            )  # fmt: skip
+        return {"n": len(images), "resized": resized, "inputs": inputs}
 
     def provenance(self) -> dict:
         m = self._record["resolved_config"]["model"]
@@ -231,3 +275,26 @@ class StreamSenseBackend(Backend):
 
 def spatial(dets: list[dict]) -> bool:
     return any(d["type"] in SPATIAL_DEFECTS for d in dets)
+
+
+class _LockedProcessor:
+    """The adapter's processor, with calls serialized across threads."""
+
+    def __init__(self, processor) -> None:  # noqa: ANN001
+        self._p = processor
+        self._lock = threading.Lock()
+
+    def __call__(self, *args, **kwargs):  # noqa: ANN002, ANN003, ANN204
+        with self._lock:
+            return self._p(*args, **kwargs)
+
+    def batch_decode(self, *args, **kwargs):  # noqa: ANN002, ANN003, ANN201
+        with self._lock:
+            return self._p.batch_decode(*args, **kwargs)
+
+    def apply_chat_template(self, *args, **kwargs):  # noqa: ANN002, ANN003, ANN201
+        with self._lock:
+            return self._p.apply_chat_template(*args, **kwargs)
+
+    def __getattr__(self, name: str):  # noqa: ANN204
+        return getattr(self._p, name)

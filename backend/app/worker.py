@@ -313,11 +313,20 @@ class Worker:
     ) -> Iterator[list]:
         """Score every frame (one forward pass); generate defects + explanation only for frames
         at or above the issue-score cutoff (generate="flagged"), or for all (generate="all").
-        Decoding runs one batch ahead in a background thread, overlapping the GPU."""
-        for chunk in prefetch(chunks(sample(path, interval_sec, start), self.batch)):
+        Decoding and CPU preprocessing (backend.prepare) run one batch ahead in a background
+        thread, overlapping the GPU."""
+
+        def decoded() -> Iterator[tuple[list, object]]:
+            for chunk in chunks(sample(path, interval_sec, start), self.batch):
+                yield chunk, self.backend.prepare([im for _, _, im in chunk])
+
+        for chunk, prepared in prefetch(decoded()):
             ims = [im for _, _, im in chunk]
             t0 = time.perf_counter()
-            scores = self._oom_safe(self.backend.score, ims)
+            scores = self._oom_safe(  # a halved batch (after OOM) is prepared again
+                lambda x, p=prepared, full=ims: self.backend.score(x, p if x is full else None),
+                ims,
+            )
             score_ms = 1000 * (time.perf_counter() - t0) / len(ims)
             results = [FrameResult(score=s, latency_ms=score_ms) for s in scores]
             todo = [
@@ -327,7 +336,12 @@ class Worker:
             ]
             if todo:
                 t1 = time.perf_counter()
-                described = self._oom_safe(self.backend.describe, [ims[i] for i in todo])
+                described = self._oom_safe(
+                    lambda pairs: self.backend.describe(
+                        [im for im, _ in pairs], scores=[s for _, s in pairs]
+                    ),
+                    [(ims[i], scores[i]) for i in todo],
+                )
                 gen_ms = 1000 * (time.perf_counter() - t1) / len(todo)
                 for i, r in zip(todo, described, strict=True):
                     r.score, r.latency_ms = scores[i], score_ms + gen_ms

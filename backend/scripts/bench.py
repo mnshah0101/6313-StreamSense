@@ -4,6 +4,8 @@ Measures, per batch size: per-frame latency (p50/p95/mean), frames/sec and peak 
   score    - P(issue) only (one forward pass; enough to flag frames and raise alerts)
   predict  - score + generated defects/explanation (what the worker runs)
   localize - occlusion heat map for one flagged frame (25 score-only passes)
+  stream   - score as the worker runs it on a video: resize + processor for the next batch run in
+             a background thread (backend.prepare) while the GPU scores this one; throughput
 and checks the client target: < 5 s per sampled frame (one frame every 5 s).
 
 L4 profile: there is no L4 on ICE. --mem-cap-gb 24 caps this process at the L4's memory so
@@ -92,7 +94,10 @@ def run(args: argparse.Namespace) -> None:
     keys = bench_keys(Path(args.run_dir), Path(args.repo), images_dir, args.frames)
     images = [Image.open(images_dir / k).convert("RGB") for k in keys]
 
-    b = StreamSenseBackend(Path(args.run_dir), Path(args.repo), None, 1, 0.5)
+    b = StreamSenseBackend(
+        Path(args.run_dir), Path(args.repo), None, 1, 0.5,
+        torch_threads=args.torch_threads, merge_lora=not args.no_merge,
+    )  # fmt: skip
     t0 = time.perf_counter()
     b.load()
     load_s = time.perf_counter() - t0
@@ -108,8 +113,29 @@ def run(args: argparse.Namespace) -> None:
         if hasattr(b.adapter, "_disk"):
             del b.adapter._disk
 
+    def stream(bs: int) -> None:
+        """Worker pipeline (app.worker._media_batches): prepare() one batch ahead in a thread."""
+        from app.worker import chunks, prefetch
+
+        b.adapter.cfg.model.batch_size = bs
+        fresh_cache()
+        measured = images[: len(images) - 16]
+        n = (len(measured) // bs) * bs
+        for ch in chunks(iter(images[-bs:]), bs):  # warm-up
+            b.score(ch, b.prepare(ch))
+        torch.cuda.synchronize()
+        torch.cuda.reset_peak_memory_stats()
+        t = time.perf_counter()
+        for ch, prep in prefetch((c, b.prepare(c)) for c in chunks(iter(measured[:n]), bs)):
+            b.score(ch, prep)
+        torch.cuda.synchronize()
+        per_ms = 1000 * (time.perf_counter() - t) / n
+        add("stream", bs, [per_ms] * n, torch.cuda.max_memory_allocated() / 2**20)
+
     def measure(mode: str, bs: int) -> None:
         b.adapter.cfg.model.batch_size = bs
+        if mode == "stream":
+            return stream(bs)
         fn = {"score": lambda ims: b._score_only(ims), "predict": b.predict}[mode]
         # Production frames are always new: start every measurement with an empty frame
         # cache, warm up on frames that are not measured, and include decode + resize.
@@ -169,6 +195,7 @@ def run(args: argparse.Namespace) -> None:
         "model_id": b.model_version, "hardware": gpu, "total_gb": total_gb,
         "mem_cap_gb": args.mem_cap_gb, "target_profile": args.profile, "load_s": load_s,
         "image_max_side": int(b.cfg.model.image_max_side), "results": results,
+        "torch_threads": torch.get_num_threads(), "lora_merged": b.model_version.endswith("+merged"),
         "versions": {"torch": torch.__version__},
     }  # fmt: skip
     Path(args.out).write_text(json.dumps(out, indent=2))
@@ -212,7 +239,9 @@ def main() -> None:
     r.add_argument("--out", required=True)
     r.add_argument("--frames", type=int, default=80)  # last 16 are warm-up only
     r.add_argument("--batch-sizes", default="1,4,8,16")
-    r.add_argument("--modes", default="score,predict,localize")
+    r.add_argument("--modes", default="score,stream,predict,localize")
+    r.add_argument("--torch-threads", type=int, default=8)  # 0 = torch default (one per core)
+    r.add_argument("--no-merge", action="store_true")  # keep the LoRA unmerged
     r.add_argument("--localize-frames", type=int, default=5)
     r.add_argument("--mem-cap-gb", type=float, default=24.0)
     r.add_argument("--profile", default="L4 (24 GB cap)")

@@ -465,8 +465,12 @@ class VLMAdapter(ModelAdapter):
         )  # fmt: skip
 
     @torch.no_grad()
-    def score(self, frames: Sequence[FrameRecord]) -> np.ndarray:
+    def score(self, frames: Sequence[FrameRecord], inputs=None) -> np.ndarray:  # noqa: ANN001
         """P(true) for quality_issue after the forced prefix, without generating the answer.
+
+        `inputs`: optional processor output for exactly these frames (one batch), built ahead
+        of time off the GPU's critical path (e.g. in a decode thread); identical to what this
+        method would build itself.
 
         The final hidden state is captured at the output head and only the true/false rows
         are projected, in fp32. bf16 logits are too coarse at this magnitude: P(true) would
@@ -484,14 +488,17 @@ class VLMAdapter(ModelAdapter):
         try:
             for i in range(0, len(frames), m.batch_size):
                 chunk = frames[i : i + m.batch_size]
-                inputs = self.processor(
-                    text=self._texts(len(chunk)), images=[[self._image(f)] for f in chunk],
-                    padding=True, return_tensors="pt",
-                ).to(self.device)  # fmt: skip
+                if inputs is not None and len(chunk) == len(frames):
+                    batch = inputs.to(self.device, non_blocking=True)
+                else:
+                    batch = self.processor(
+                        text=self._texts(len(chunk)), images=[[self._image(f)] for f in chunk],
+                        padding=True, return_tensors="pt",
+                    ).to(self.device)  # fmt: skip
                 captured.clear()
                 with torch.autocast(self.device.type, dtype=torch.bfloat16,
                                     enabled=self.device.type == "cuda"):  # fmt: skip
-                    self.model(**inputs, use_cache=False, logits_to_keep=1)
+                    self.model(**batch, use_cache=False, logits_to_keep=1)
                 logits = captured[-1].float() @ rows.T  # (batch, len(ids)) in fp32
                 log_true = torch.logsumexp(logits[:, :n_true], dim=1)
                 log_false = torch.logsumexp(logits[:, n_true:], dim=1)
@@ -501,7 +508,11 @@ class VLMAdapter(ModelAdapter):
         return np.array(out)
 
     @torch.no_grad()
-    def predict(self, frames: Sequence[FrameRecord]) -> list[AdapterPrediction]:
+    def predict(
+        self, frames: Sequence[FrameRecord], scores: Sequence[float] | None = None
+    ) -> list[AdapterPrediction]:
+        """`scores`: P(issue) already computed by score() for these frames (the worker scores
+        every frame first), so the scoring forward pass is not repeated here."""
         self._load()
         m = self.cfg.model
         out: list[AdapterPrediction] = []
@@ -510,7 +521,10 @@ class VLMAdapter(ModelAdapter):
             start = time.perf_counter()
             # Score and decision come from score(), the same pass used for checkpoint
             # selection; generation is conditioned on that decision and writes the rest.
-            score = self.score(chunk).tolist()
+            score = (
+                list(scores[i : i + m.batch_size]) if scores is not None
+                else self.score(chunk).tolist()
+            )  # fmt: skip
             decisions = [s >= m.binary_threshold for s in score]
             images = [[self._image(f)] for f in chunk]
             inputs = self.processor(

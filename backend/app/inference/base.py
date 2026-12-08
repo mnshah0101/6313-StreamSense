@@ -57,10 +57,19 @@ class Backend(ABC):
     def predict(self, images: list[Image.Image]) -> list[FrameResult]:
         """Score + defects + explanation, one result per image, in order (worker thread)."""
 
-    def score(self, images: list[Image.Image]) -> list[float]:
-        """P(issue) only: the cheap pass run on every frame (override when cheaper than predict)."""
+    def prepare(self, images: list[Image.Image]) -> object | None:
+        """CPU-side preprocessing for score(images), run ahead in the worker's decode thread so
+        it overlaps the GPU. Returns an opaque value for score(..., prepared=); None = nothing."""
+        return None
+
+    def score(self, images: list[Image.Image], prepared: object | None = None) -> list[float]:
+        """P(issue) only: the cheap pass run on every frame (override when cheaper than predict).
+        `prepared` is prepare(images) for exactly these images, or None."""
         return [r.score for r in self.predict(images)]
 
-    def describe(self, images: list[Image.Image]) -> list[FrameResult]:
-        """Defects + explanation for frames already flagged by score()."""
+    def describe(
+        self, images: list[Image.Image], scores: list[float] | None = None
+    ) -> list[FrameResult]:
+        """Defects + explanation for frames already flagged by score(); `scores` are those
+        scores, so a backend can skip recomputing them."""
         return self.predict(images)

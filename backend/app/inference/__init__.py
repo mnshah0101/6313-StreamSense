@@ -23,6 +23,8 @@ def build_backend(settings: Settings) -> Backend:
             auto_batch_size(settings.batch_size),
             settings.binary_threshold,
             settings.max_new_tokens,
+            settings.torch_threads,
+            settings.merge_lora,
         )
     raise ValueError(f"Unknown backend {settings.backend!r}")
 
