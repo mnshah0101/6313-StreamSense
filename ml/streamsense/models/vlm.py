@@ -509,20 +509,26 @@ class VLMAdapter(ModelAdapter):
 
     @torch.no_grad()
     def predict(
-        self, frames: Sequence[FrameRecord], scores: Sequence[float] | None = None
+        self,
+        frames: Sequence[FrameRecord],
+        scores: Sequence[float] | None = None,
+        batch_size: int | None = None,
     ) -> list[AdapterPrediction]:
         """`scores`: P(issue) already computed by score() for these frames (the worker scores
-        every frame first), so the scoring forward pass is not repeated here."""
+        every frame first), so the scoring forward pass is not repeated here. `batch_size`:
+        frames per generate() call (default model.batch_size); each decode step costs about
+        the same at 16 or 64 frames, so larger batches generate much faster per frame."""
         self._load()
         m = self.cfg.model
+        bs = batch_size or m.batch_size
         out: list[AdapterPrediction] = []
-        for i in range(0, len(frames), m.batch_size):
-            chunk = frames[i : i + m.batch_size]
+        for i in range(0, len(frames), bs):
+            chunk = frames[i : i + bs]
             start = time.perf_counter()
             # Score and decision come from score(), the same pass used for checkpoint
             # selection; generation is conditioned on that decision and writes the rest.
             score = (
-                list(scores[i : i + m.batch_size]) if scores is not None
+                list(scores[i : i + bs]) if scores is not None
                 else self.score(chunk).tolist()
             )  # fmt: skip
             decisions = [s >= m.binary_threshold for s in score]

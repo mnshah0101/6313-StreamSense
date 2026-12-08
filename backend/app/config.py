@@ -45,6 +45,9 @@ class Settings(BaseSettings):
     torch_threads: int = 8
     # Video decoders running at once (each seek costs ~140 ms on 1080p H.264; 1 = sequential).
     decode_workers: int = 8
+    # Flagged frames per generation batch, collected across scoring batches (0 = 3 x batch).
+    # A decode step costs about the same for 16 or 64 frames (RTX 4090: 354 -> 166 ms/frame).
+    describe_batch: int = 0
     decode_threads: int = 4  # FFmpeg threads per decoder (0 = one per core: thrashes)
     # Fold the LoRA adapter into the base weights at load (faster; recorded in the model version).
     merge_lora: bool = True

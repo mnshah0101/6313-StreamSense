@@ -85,6 +85,7 @@ class Worker:
         # batch N+1, so the GPU does not idle on network round trips.
         self.saver = ThreadPoolExecutor(max_workers=1, thread_name_prefix="saver")
         self.batch = getattr(backend, "batch_size", None) or auto_batch_size(settings.batch_size)
+        self.describe_batch = settings.describe_batch or 3 * self.batch
 
     # ---- queue -------------------------------------------------------------------------
 
@@ -323,6 +324,31 @@ class Worker:
             ):
                 yield chunk, self.backend.prepare([im for _, _, im in chunk])
 
+        # Scored batches wait here until enough flagged frames have collected for one large
+        # generation batch (or nothing is waiting to be described), then go out in order.
+        pending: list[tuple[list, list[FrameResult], list[int], float]] = []
+
+        def drain() -> Iterator[list]:
+            todo = [(k, i) for k, (_, _, flagged, _) in enumerate(pending) for i in flagged]
+            if todo:
+                pairs = [(pending[k][0][i][2], pending[k][1][i].score) for k, i in todo]
+                t1 = time.perf_counter()
+                described = self._oom_safe(
+                    lambda ps: self.backend.describe(
+                        [im for im, _ in ps], scores=[s for _, s in ps]
+                    ),
+                    pairs,
+                    shrink=self._shrink_describe,
+                )
+                gen_ms = 1000 * (time.perf_counter() - t1) / len(todo)
+                for (k, i), r in zip(todo, described, strict=True):
+                    _, results, _, score_ms = pending[k]
+                    r.score, r.latency_ms = results[i].score, score_ms + gen_ms
+                    results[i] = r
+            for chunk, results, _, _ in pending:
+                yield [(i, t, im, r) for (i, t, im), r in zip(chunk, results, strict=True)]
+            pending.clear()
+
         for chunk, prepared in prefetch(decoded()):
             ims = [im for _, _, im in chunk]
             t0 = time.perf_counter()
@@ -332,24 +358,16 @@ class Worker:
             )
             score_ms = 1000 * (time.perf_counter() - t0) / len(ims)
             results = [FrameResult(score=s, latency_ms=score_ms) for s in scores]
-            todo = [
+            flagged = [
                 i
                 for i, s in enumerate(scores)
                 if self.s.generate == "all" or s >= threshold.issue_score_cutoff
             ]
-            if todo:
-                t1 = time.perf_counter()
-                described = self._oom_safe(
-                    lambda pairs: self.backend.describe(
-                        [im for im, _ in pairs], scores=[s for _, s in pairs]
-                    ),
-                    [(ims[i], scores[i]) for i in todo],
-                )
-                gen_ms = 1000 * (time.perf_counter() - t1) / len(todo)
-                for i, r in zip(todo, described, strict=True):
-                    r.score, r.latency_ms = scores[i], score_ms + gen_ms
-                    results[i] = r
-            yield [(i, t, im, r) for (i, t, im), r in zip(chunk, results, strict=True)]
+            pending.append((chunk, results, flagged, score_ms))
+            waiting = sum(len(f) for _, _, f, _ in pending)
+            if waiting == 0 or waiting >= self.describe_batch:
+                yield from drain()
+        yield from drain()
 
     def _save_batch(
         self,
@@ -448,8 +466,9 @@ class Worker:
                 job.localize_ms_total += f.localize_ms or 0.0
             db.commit()
 
-    def _oom_safe(self, fn, ims: list):  # noqa: ANN001, ANN202
-        """Run fn(ims); on CUDA out-of-memory, halve the batch (for good) and retry in halves."""
+    def _oom_safe(self, fn, ims: list, shrink=None):  # noqa: ANN001, ANN202
+        """Run fn(ims); on CUDA out-of-memory, halve the batch (for good) and retry in halves.
+        `shrink(n)` lowers the right batch size (default: the scoring batch)."""
         try:
             return fn(ims)
         except Exception as e:  # torch.cuda.OutOfMemoryError, without importing torch here
@@ -458,13 +477,19 @@ class Worker:
             import torch
 
             torch.cuda.empty_cache()
-            self.batch = max(1, len(ims) // 2)
-            cfg = getattr(self.backend, "cfg", None)
-            if cfg is not None:
-                cfg.model.batch_size = self.batch
-            log.warning("GPU out of memory at batch %d; continuing at %d", len(ims), self.batch)
+            (shrink or self._shrink_score)(max(1, len(ims) // 2))
+            log.warning("GPU out of memory at batch %d; continuing in halves", len(ims))
             mid = len(ims) // 2
-            return self._oom_safe(fn, ims[:mid]) + self._oom_safe(fn, ims[mid:])
+            return self._oom_safe(fn, ims[:mid], shrink) + self._oom_safe(fn, ims[mid:], shrink)
+
+    def _shrink_score(self, n: int) -> None:
+        self.batch = n
+        cfg = getattr(self.backend, "cfg", None)
+        if cfg is not None:
+            cfg.model.batch_size = n
+
+    def _shrink_describe(self, n: int) -> None:
+        self.describe_batch = n
 
     def _localize(self, db, frame: Frame, im: Image.Image, model_id: str, owner: str) -> None:
         """Heat map for one flagged frame, recorded as a Localization row whatever happens."""

@@ -147,12 +147,15 @@ class StreamSenseBackend(Backend):
         return recs
 
     def predict(
-        self, images: list[Image.Image], scores: list[float] | None = None
+        self,
+        images: list[Image.Image],
+        scores: list[float] | None = None,
+        batch_size: int | None = None,
     ) -> list[FrameResult]:
         self.load()
         start = time.perf_counter()  # includes resize: it is part of every live frame's cost
         records = self._records(images)
-        preds = self.adapter.predict(records, scores)
+        preds = self.adapter.predict(records, scores, batch_size)
         per_frame_ms = 1000 * (time.perf_counter() - start) / max(1, len(records))
         out = []
         for p in preds:
@@ -197,7 +200,8 @@ class StreamSenseBackend(Backend):
     def describe(
         self, images: list[Image.Image], scores: list[float] | None = None
     ) -> list[FrameResult]:
-        return self.predict(images, scores)
+        # One generate() call for all of them: the worker sizes describe batches itself.
+        return self.predict(images, scores, batch_size=len(images))
 
     def prepare(self, images: list[Image.Image]) -> dict | None:
         """Resize + processor on the CPU (thread-safe; used by the worker's decode thread), so
