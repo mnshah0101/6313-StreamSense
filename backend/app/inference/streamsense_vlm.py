@@ -41,6 +41,7 @@ class StreamSenseBackend(Backend):
         self.max_new_tokens = max_new_tokens
         self.torch_threads = torch_threads
         self.merge_lora = merge_lora
+        self._resize_pool = None
         self.adapter = None
         self.cfg = None
         self._tmp = Path(tempfile.mkdtemp(prefix="streamsense-api-"))
@@ -202,7 +203,11 @@ class StreamSenseBackend(Backend):
         """Resize + processor on the CPU (thread-safe; used by the worker's decode thread), so
         score() only runs the GPU. Same preprocessing score() would do itself."""
         self.load()
-        resized = [self._resize(im) for im in images]
+        if self._resize_pool is None:  # PIL's resize releases the GIL: 4 frames at a time
+            from concurrent.futures import ThreadPoolExecutor
+
+            self._resize_pool = ThreadPoolExecutor(4, thread_name_prefix="resize")
+        resized = list(self._resize_pool.map(self._resize, images))
         inputs = None
         if len(images) <= self.cfg.model.batch_size:  # score() runs it as a single batch
             a = self.adapter

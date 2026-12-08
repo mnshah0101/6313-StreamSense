@@ -54,12 +54,16 @@ def probe(path: Path) -> Probe:
 
 
 def sample(
-    path: Path, interval_sec: float, start_index: int = 0
+    path: Path, interval_sec: float, start_index: int = 0, workers: int = 1, threads: int = 0
 ) -> Iterator[tuple[int, int, Image.Image]]:
     """Yield (index, timestamp_ms, RGB image) for frames at 0, interval, 2*interval, ...
 
     Seeks by timestamp, so a resumed job can start at `start_index` without decoding the
-    frames it already processed.
+    frames it already processed. `workers` > 1 decodes that many sampled frames at once (one
+    decoder per thread; frames are still yielded in order): a seek costs ~140 ms on 1080p H.264,
+    so one decoder caps a GPU worker at ~7 frames/s. `threads`: FFmpeg threads per decoder
+    (0 = its default, one per core, which thrashes with several decoders on a large host).
+    Measured on a 1080p/25 fps game, 255-core host: 1 decoder 11 frames/s; 8 x 4 threads 59.
     """
     p = probe(path)
     if p.kind == "image":
@@ -67,9 +71,12 @@ def sample(
             with Image.open(path) as im:
                 yield 0, 0, im.convert("RGB")
         return
+    if workers > 1:
+        yield from _sample_parallel(path, p, interval_sec, start_index, workers, threads)
+        return
     import cv2
 
-    cap = cv2.VideoCapture(str(path))
+    cap = _open(path, threads)
     try:
         i = start_index
         while True:
@@ -84,6 +91,69 @@ def sample(
             i += 1
     finally:
         cap.release()
+
+
+def _open(path: Path, threads: int):  # noqa: ANN202
+    import cv2
+
+    if threads > 0:
+        return cv2.VideoCapture(str(path), cv2.CAP_FFMPEG, [cv2.CAP_PROP_N_THREADS, threads])
+    return cv2.VideoCapture(str(path))
+
+
+def _sample_parallel(
+    path: Path, p: Probe, interval_sec: float, start_index: int, workers: int, threads: int
+) -> Iterator[tuple[int, int, Image.Image]]:
+    """sample() with `workers` decoders, a bounded window of frames in flight, same output."""
+    import threading
+    from collections import deque
+    from concurrent.futures import ThreadPoolExecutor
+
+    import cv2
+
+    local = threading.local()
+    caps: list = []
+    caps_lock = threading.Lock()
+
+    def read(t_ms: int) -> Image.Image | None:
+        cap = getattr(local, "cap", None)
+        if cap is None:
+            cap = local.cap = _open(path, threads)
+            with caps_lock:
+                caps.append(cap)
+        cap.set(cv2.CAP_PROP_POS_MSEC, t_ms)
+        ok, bgr = cap.read()
+        return Image.fromarray(cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)) if ok else None
+
+    def stamps() -> Iterator[tuple[int, int]]:
+        i = start_index
+        while (t_ms := int(round(i * interval_sec * 1000))) < p.duration_sec * 1000:
+            yield i, t_ms
+            i += 1
+
+    pool = ThreadPoolExecutor(workers, thread_name_prefix="decode")
+    pending: deque = deque()
+    todo = stamps()
+    try:
+        for i, t_ms in todo:
+            pending.append((i, t_ms, pool.submit(read, t_ms)))
+            if len(pending) >= 2 * workers:
+                break
+        while pending:
+            i, t_ms, fut = pending.popleft()
+            im = fut.result()
+            if im is None:  # the sequential path stops at the first unreadable frame too
+                break
+            nxt = next(todo, None)
+            if nxt is not None:
+                pending.append((*nxt, pool.submit(read, nxt[1])))
+            yield i, t_ms, im
+    finally:
+        for _, _, fut in pending:
+            fut.cancel()
+        pool.shutdown(wait=True)
+        for cap in caps:
+            cap.release()
 
 
 def frame_count(p: Probe, interval_sec: float) -> int:

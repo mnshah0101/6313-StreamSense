@@ -43,6 +43,9 @@ class Settings(BaseSettings):
     # CPU threads for torch in the inference process (0 = torch default, one per core, which
     # thrashes on large shared hosts and starves the GPU).
     torch_threads: int = 8
+    # Video decoders running at once (each seek costs ~140 ms on 1080p H.264; 1 = sequential).
+    decode_workers: int = 8
+    decode_threads: int = 4  # FFmpeg threads per decoder (0 = one per core: thrashes)
     # Fold the LoRA adapter into the base weights at load (faster; recorded in the model version).
     merge_lora: bool = True
 

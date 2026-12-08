@@ -317,7 +317,10 @@ class Worker:
         thread, overlapping the GPU."""
 
         def decoded() -> Iterator[tuple[list, object]]:
-            for chunk in chunks(sample(path, interval_sec, start), self.batch):
+            for chunk in chunks(
+                sample(path, interval_sec, start, self.s.decode_workers, self.s.decode_threads),
+                self.batch,
+            ):
                 yield chunk, self.backend.prepare([im for _, _, im in chunk])
 
         for chunk, prepared in prefetch(decoded()):
