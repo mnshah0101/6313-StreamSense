@@ -15,8 +15,10 @@ htmlcov/
 .env.*
 !.env.example
 data/
-# ...but frontend/src/data is source code (API types, formatting)
+# ...but these "data" folders are source code and config, not data
 !frontend/src/data/
+!ml/streamsense/data/
+!ml/conf/data/
 outputs/
 checkpoints/
 mlruns/

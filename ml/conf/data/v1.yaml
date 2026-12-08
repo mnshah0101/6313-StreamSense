@@ -1,0 +1,37 @@
+# @package _global_
+data:
+  zip_path: data/streamsense_partition.zip
+  extract_dir: data/extracted
+  root_subdir: partition_1
+  labels_file: null
+  input_mode: zip
+  image_extensions: [.jpg, .jpeg, .png]
+  image_size: 384  # short side; canvas is image_size x image_size*canvas_aspect
+  canvas_aspect: 1.7777777777777777
+  synthetic_fixture: false
+  cache_dir: ${oc.env:STREAMSENSE_CACHE_DIR,data/cache}  # decoded canvases and IQA features, keyed by image SHA-256
+  resize_policy: letterbox
+  description_as_input: false
+  manifest_path: data/data_manifest.parquet
+  schema_report: docs/DATA_SCHEMA.md
+  max_labels_bytes: 20000000
+  phash_distance: 4
+  phash_size: 8
+labels:
+  decision_map:
+    valid: positive
+    "not": negative
+    duplicate: drop
+  duplicate_policy: drop
+  severity_missing: mask
+  source_filter: all
+  source_weight: {prefill: 1.0, user: 1.0}
+  required_fields: [decision, source, term, updated_at]
+  optional_fields: [description, severity]
+  unknown_fields: fatal
+  valid_empty_term_fatal: true
+  negative_annotation_fatal: true
+  severity_min: 1
+  severity_max: 5
+  key_pattern: '^[^/\\]+/frame_[0-9]+\.jpg$'
+  description_as_explanation: true

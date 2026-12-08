@@ -1,0 +1,40 @@
+# Vocabulary is fitted on train later; an empty terms list is intentional.
+terms: []
+min_term_count: 5
+vocabulary_fit_split: train
+other_term: other
+crew_mapping_before_rare_fold: true
+crew_classes:
+  - blur_lens_smear
+  - overexposure
+  - white_balance_saturation
+  - low_light
+  - miscalibration
+  - stitching_black_patch
+  - weather
+  - other
+aliases:
+  blurry: blur
+  lens-flare: lens flare
+  lens glare: glare
+  bad light: bad lighting
+  stitching artifact: stitching artifacts
+  compression_artifacts: compression artifacts
+  low_resolution: low resolution
+mapping:
+  blur: {crew_class: blur_lens_smear, confirmed: false}
+  motion blur: {crew_class: blur_lens_smear, confirmed: false}
+  overexposure: {crew_class: overexposure, confirmed: false}
+  glare: {crew_class: overexposure, confirmed: false}
+  lens flare: {crew_class: overexposure, confirmed: false}
+  bad lighting: {crew_class: low_light, confirmed: false}
+  no lights: {crew_class: low_light, confirmed: false}
+  stitching artifacts: {crew_class: stitching_black_patch, confirmed: false}
+  miscalibration: {crew_class: miscalibration, confirmed: false}
+  fog: {crew_class: weather, weather_related: true, confirmed: false}
+  haze: {crew_class: weather, weather_related: true, confirmed: false}
+  low contrast: {crew_class: other, confirmed: false}
+  low resolution: {crew_class: other, confirmed: false}
+  compression artifacts: {crew_class: other, confirmed: false}
+  oversaturation: {crew_class: white_balance_saturation, confirmed: false}
+# Unlisted terms are reported as unmapped; inspection never fits a vocabulary.
