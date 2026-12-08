@@ -60,6 +60,21 @@ def test_unflagged_batches_are_not_held_back(tmp_path):
     assert b.described == [] and len(batches) == 5 and len(rows) == 20
 
 
+def test_rare_flags_do_not_hold_back_many_frames(tmp_path):
+    """One flagged frame among many clean ones: scored frames are handed out every few batches
+    (so they are saved and the timeline fills in), not held until a full describe batch."""
+    s = make_settings(tmp_path, describe_batch=8, decode_workers=2)
+    b = Recorder(lambda i: i == 0)
+    w = Worker(s, b, store=None)
+    th = SimpleNamespace(issue_score_cutoff=0.5)
+    released = worst = 0
+    for batch in w._media_batches(mp4(tmp_path / "v.mp4", seconds=40), 1.0, 0, th):
+        worst = max(worst, b.n - released)  # scored but not yet handed out
+        released += len(batch)
+    assert released == 40 and b.described == [1]
+    assert worst <= 8 + b.batch_size  # describe_batch frames, plus the batch being scored
+
+
 def test_mixed_flags_keep_scores_and_order(tmp_path):
     b, rows, _ = run(tmp_path, flag=lambda i: i % 3 == 0, describe_batch=3)
     assert [i for i, *_ in rows] == list(range(20))

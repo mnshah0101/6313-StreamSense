@@ -198,6 +198,7 @@ class Worker:
             game = db.get(Game, job.game_id) if job.game_id else None
             if game is None or not game.video_key:
                 raise MediaError("media_missing", "This game has no uploaded media to analyze")
+            self.backend.load()  # loading can change the version (e.g. "+merged"): load first
             mv = ensure_model_version(db, self.backend)
             threshold = (
                 db.get(ThresholdVersion, job.threshold_id)
@@ -365,7 +366,11 @@ class Worker:
             ]
             pending.append((chunk, results, flagged, score_ms))
             waiting = sum(len(f) for _, _, f, _ in pending)
-            if waiting == 0 or waiting >= self.describe_batch:
+            held = sum(len(c) for c, _, _, _ in pending)
+            # Also bound the frames held back: on mostly clean footage a few flagged frames
+            # would otherwise hold hours of scored frames unsaved (no timeline progress, and a
+            # crash would lose them). At most describe_batch frames wait for a generate() call.
+            if waiting == 0 or waiting >= self.describe_batch or held >= self.describe_batch:
                 yield from drain()
         yield from drain()
 

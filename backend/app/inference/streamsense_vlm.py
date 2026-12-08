@@ -31,7 +31,7 @@ class StreamSenseBackend(Backend):
         binary_threshold: float,
         max_new_tokens: int | None = None,
         torch_threads: int = 8,
-        merge_lora: bool = True,
+        merge_lora: bool = False,
     ) -> None:
         self.run_dir = Path(run_dir).resolve()
         self.repo = Path(repo).resolve() if repo else None

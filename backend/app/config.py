@@ -49,8 +49,11 @@ class Settings(BaseSettings):
     # A decode step costs about the same for 16 or 64 frames (RTX 4090: 354 -> 166 ms/frame).
     describe_batch: int = 0
     decode_threads: int = 4  # FFmpeg threads per decoder (0 = one per core: thrashes)
-    # Fold the LoRA adapter into the base weights at load (faster; recorded in the model version).
-    merge_lora: bool = True
+    # Fold the LoRA adapter into the base weights at load: faster (RTX 4090: ~12% scoring, ~26%
+    # generation) but bf16 rounding moves P(issue) slightly (val: max |diff| 0.020, 1 of 184
+    # decisions flips), so it is opt-in: the reported metrics are for the unmerged adapter.
+    # Recorded in the model version ("+merged").
+    merge_lora: bool = False
 
     # Worker. embedded_worker runs it inside the API process (dev); in production run
     # `python -m app.worker` on the GPU host against the same database and media store.

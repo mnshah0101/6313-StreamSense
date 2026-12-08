@@ -96,7 +96,7 @@ def run(args: argparse.Namespace) -> None:
 
     b = StreamSenseBackend(
         Path(args.run_dir), Path(args.repo), None, 1, 0.5,
-        torch_threads=args.torch_threads, merge_lora=not args.no_merge,
+        torch_threads=args.torch_threads, merge_lora=args.merge_lora,
     )  # fmt: skip
     t0 = time.perf_counter()
     b.load()
@@ -241,7 +241,7 @@ def main() -> None:
     r.add_argument("--batch-sizes", default="1,4,8,16")
     r.add_argument("--modes", default="score,stream,predict,localize")
     r.add_argument("--torch-threads", type=int, default=8)  # 0 = torch default (one per core)
-    r.add_argument("--no-merge", action="store_true")  # keep the LoRA unmerged
+    r.add_argument("--merge-lora", action="store_true")  # fold the LoRA in (opt-in, as in the API)
     r.add_argument("--localize-frames", type=int, default=5)
     r.add_argument("--mem-cap-gb", type=float, default=24.0)
     r.add_argument("--profile", default="L4 (24 GB cap)")
