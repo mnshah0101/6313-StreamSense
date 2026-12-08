@@ -1,10 +1,10 @@
 # Client material and all derived run artifacts stay local.
-/data/
+/data
 /outputs
 /multirun/
 /checkpoints/
-/splits/
-/logs/
+/splits
+/logs
 /wandb/
 /mlruns
 /docs/DATA_SCHEMA.md
