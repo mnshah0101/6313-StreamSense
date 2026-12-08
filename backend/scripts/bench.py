@@ -54,6 +54,30 @@ def l4_estimate(gpu: str, per_frame_ms: float) -> dict | None:
             "meets_target_worst_case": hi < TARGET_MS}  # fmt: skip
 
 
+def bench_keys(run_dir: Path, repo: Path, images_dir: Path, n: int) -> list[str]:
+    """Validation frames to time, as keys relative to images_dir ("<game>/frame_NN.jpg").
+
+    From the run's scores/val.jsonl when it has one; otherwise from the validation games of
+    the split file its run_record.json names (an exported run may leave predictions out).
+    Never the test games: the locked test set is not for benchmarking either.
+    """
+    scores = run_dir / "scores" / "val.jsonl"
+    if scores.exists():
+        keys = [json.loads(x)["key"] for x in scores.read_text().splitlines() if x.strip()]
+    else:
+        record = json.loads((run_dir / "run_record.json").read_text())
+        split_path = Path(record["split_file"])
+        if not split_path.is_absolute():
+            split_path = repo / split_path
+        games = json.loads(split_path.read_text())["games"]["val"]
+        keys = [
+            f"{g}/{f.name}" for g in games for f in sorted((images_dir / g).glob("frame_*.jpg"))
+        ]
+    if not keys:
+        raise SystemExit("no validation frames found for this run")
+    return keys[:n]
+
+
 def run(args: argparse.Namespace) -> None:
     import torch
     from PIL import Image
@@ -65,11 +89,7 @@ def run(args: argparse.Namespace) -> None:
     if args.mem_cap_gb and args.mem_cap_gb < total_gb:
         torch.cuda.set_per_process_memory_fraction(args.mem_cap_gb / total_gb)
     images_dir = Path(args.repo) / "data" / "extracted" / "partition_1"
-    keys = [
-        json.loads(x)["key"]
-        for x in (Path(args.run_dir) / "scores" / "val.jsonl").read_text().splitlines()
-    ]
-    keys = keys[: args.frames]
+    keys = bench_keys(Path(args.run_dir), Path(args.repo), images_dir, args.frames)
     images = [Image.open(images_dir / k).convert("RGB") for k in keys]
 
     b = StreamSenseBackend(Path(args.run_dir), Path(args.repo), None, 1, 0.5)
