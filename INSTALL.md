@@ -208,6 +208,14 @@ uv run python scripts/train.py +experiment=e07c_lora_explore model=qwen3_vl_4b  
 uv run pytest                                             # 170 tests
 ```
 
+> **Note: `ml/splits/` is not in this repository.** The folder is git-ignored because the split
+> files list client image keys, so a fresh clone has no `ml/splits/`. Nothing is lost: the split
+> is deterministic. It is a seeded search (`split.seed: 42` in `ml/conf/split/game_level.yaml`)
+> over the labels in the `stream_sense_files` data Vijay sent us earlier in the semester, so with
+> that same data in `ml/data/`, the audit step above (`scripts/audit.py +experiment=e01_audit`)
+> recreates `ml/splits/split_v1_seed42.json` and `ml/splits/LOCKED_TEST.json` with the same
+> train/val/test games as ours. Different or modified data gives a different split.
+
 ## 7. Troubleshooting
 
 | Symptom | Cause | Fix |
